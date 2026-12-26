@@ -4,10 +4,13 @@ import type {
   AppNotification,
   CaptionPreset,
   CompletedMediaAsset,
+  ConnectedInstagramReelItem,
   ConnectionsResponse,
   ContentTask,
   CreatePostTargetInput,
+  ImportMediaResponse,
   InsightsResponse,
+  InstagramReelsResponse,
   MetaPendingResponse,
   OptimizeResponse,
   Platform,
@@ -792,6 +795,114 @@ export const demoApi = {
         status: 'uploaded',
         storageDriver: 'local',
       },
+    };
+  },
+
+  listInstagramReels: async (): Promise<InstagramReelsResponse> => {
+    await delay(140);
+    const now = Date.now();
+    const demoReels: ConnectedInstagramReelItem[] = [
+      {
+        id: 'demo-reel-101',
+        caption:
+          '3-ingredient crispy honey butter toast in 5 minutes! Save this quick breakfast hack.',
+        permalink: 'https://www.instagram.com/reel/DemoToast101/',
+        thumbnailUrl: null,
+        timestamp: new Date(now - 6 * 3_600_000).toISOString(),
+      },
+      {
+        id: 'demo-reel-102',
+        caption:
+          'Stop editing Shorts one by one — here is my 60-second batch workflow for daily creators.',
+        permalink: 'https://www.instagram.com/reel/DemoWorkflow102/',
+        thumbnailUrl: null,
+        timestamp: new Date(now - 30 * 3_600_000).toISOString(),
+      },
+      {
+        id: 'demo-reel-103',
+        caption:
+          'Midnight iced matcha latte recipe with creamy oat foam at home.',
+        permalink: 'https://www.instagram.com/reel/DemoMatcha103/',
+        thumbnailUrl: null,
+        timestamp: new Date(now - 72 * 3_600_000).toISOString(),
+      },
+    ];
+    return {
+      connected: true,
+      accountName: '@creator_studio_demo',
+      reels: demoReels,
+    };
+  },
+
+  importMedia: async (
+    payload:
+      | { source: 'url'; url: string }
+      | { source: 'instagram_reel'; reelId: string }
+  ): Promise<ImportMediaResponse> => {
+    await delay(350);
+    const { reels } = await demoApi.listInstagramReels();
+
+    if (payload.source === 'instagram_reel') {
+      const reel = reels.find((r) => r.id === payload.reelId);
+      if (!reel) {
+        throw new Error('Demo Instagram Reel not found.');
+      }
+      const id = `demo-media-${Date.now()}`;
+      const filename = `instagram-reel-${reel.id}.mp4`;
+      const sizeBytes = 14_200_000;
+      state.media.set(id, {
+        id,
+        filename,
+        mimeType: 'video/mp4',
+        sizeBytes,
+      });
+      return {
+        mediaAsset: {
+          id,
+          filename,
+          mimeType: 'video/mp4',
+          sizeBytes,
+          status: 'uploaded',
+          storageDriver: 's3',
+        },
+        importedCaption: reel.caption,
+        previewUrl: null,
+        source: 'instagram_reel',
+      };
+    }
+
+    const rawUrl = payload.url.trim();
+    if (/youtube\.com|youtu\.be/i.test(rawUrl)) {
+      throw new Error(
+        'YouTube does not allow automated raw video downloads. Upload your exported .mp4/.mov file directly, or paste a direct video URL / your own Instagram Reel link.'
+      );
+    }
+
+    const isIg = /instagram\.com\/(?:reel|reels|p|tv)\//i.test(rawUrl);
+    const id = `demo-media-${Date.now()}`;
+    const filename = isIg ? 'instagram-reel-imported.mp4' : 'imported-direct-video.mp4';
+    const sizeBytes = 13_800_000;
+    state.media.set(id, {
+      id,
+      filename,
+      mimeType: 'video/mp4',
+      sizeBytes,
+    });
+
+    return {
+      mediaAsset: {
+        id,
+        filename,
+        mimeType: 'video/mp4',
+        sizeBytes,
+        status: 'uploaded',
+        storageDriver: 's3',
+      },
+      importedCaption: isIg
+        ? 'Imported from your Instagram Reel! Ready to optimize and publish to YouTube Shorts.'
+        : null,
+      previewUrl: null,
+      source: isIg ? 'instagram_reel' : 'direct_url',
     };
   },
 

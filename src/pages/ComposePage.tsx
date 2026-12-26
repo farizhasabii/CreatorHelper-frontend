@@ -5,9 +5,12 @@ import {
   Bookmark,
   CalendarClock,
   CheckCircle2,
+  Download,
   FileText,
   Hash,
+  Link2,
   Plus,
+  RefreshCw,
   Save,
   Send,
   Sparkles,
@@ -22,6 +25,7 @@ import {
   uploadFileWithProgress,
   type CaptionPreset,
   type CompletedMediaAsset,
+  type ConnectedInstagramReelItem,
   type CreatePostTargetInput,
   type OptimizeResponse,
   type Platform,
@@ -96,7 +100,14 @@ export function ComposePage() {
     () => prefill?.prefillPlatforms?.[0] ?? 'youtube'
   );
 
-  // Video upload state
+  // Video upload & import state
+  const [videoSourceTab, setVideoSourceTab] = useState<'file' | 'url' | 'instagram'>('file');
+  const [importUrl, setImportUrl] = useState('');
+  const [importingVideo, setImportingVideo] = useState(false);
+  const [igReels, setIgReels] = useState<ConnectedInstagramReelItem[]>([]);
+  const [igConnectedName, setIgConnectedName] = useState<string | null>(null);
+  const [igConnected, setIgConnected] = useState<boolean | null>(null);
+  const [loadingIgReels, setLoadingIgReels] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
@@ -186,7 +197,9 @@ export function ComposePage() {
 
   useEffect(() => {
     return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      if (previewUrl && previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(previewUrl);
+      }
     };
   }, [previewUrl]);
 
@@ -199,6 +212,104 @@ export function ComposePage() {
     }
     return map;
   }, [accounts]);
+
+  async function loadInstagramReels() {
+    setLoadingIgReels(true);
+    try {
+      const res = await api.listInstagramReels();
+      setIgConnected(res.connected);
+      setIgConnectedName(res.accountName);
+      setIgReels(res.reels);
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof ApiError ? err.message : 'Failed to load Instagram Reels',
+      });
+    } finally {
+      setLoadingIgReels(false);
+    }
+  }
+
+  async function handleImportFromUrl() {
+    const trimmed = importUrl.trim();
+    if (!trimmed) {
+      setNotice({
+        type: 'error',
+        text: 'Paste your Instagram Reel link or a direct HTTPS .mp4 / .mov URL first.',
+      });
+      return;
+    }
+    setNotice(null);
+    setImportingVideo(true);
+    try {
+      const res = await api.importMedia({ source: 'url', url: trimmed });
+      if (previewUrl && previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(previewUrl);
+      }
+      setMediaAsset(res.mediaAsset);
+      setPreviewUrl(res.previewUrl);
+      if (res.importedCaption && !baseDescription.trim()) {
+        setBaseDescription(res.importedCaption);
+      }
+      setNotice({
+        type: 'ok',
+        text:
+          res.source === 'instagram_reel'
+            ? `Imported Instagram Reel (${formatBytes(res.mediaAsset.sizeBytes)}) and caption. Ready to optimize for YouTube Shorts!`
+            : `Imported video (${formatBytes(res.mediaAsset.sizeBytes)}) from URL. Ready to optimize and publish!`,
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text:
+          err instanceof ApiError || err instanceof Error
+            ? err.message
+            : 'Video import failed',
+      });
+    } finally {
+      setImportingVideo(false);
+    }
+  }
+
+  async function handleImportInstagramReel(reelId: string) {
+    setNotice(null);
+    setImportingVideo(true);
+    try {
+      const res = await api.importMedia({ source: 'instagram_reel', reelId });
+      if (previewUrl && previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(previewUrl);
+      }
+      setMediaAsset(res.mediaAsset);
+      setPreviewUrl(res.previewUrl);
+      if (res.importedCaption && !baseDescription.trim()) {
+        setBaseDescription(res.importedCaption);
+      }
+      setNotice({
+        type: 'ok',
+        text: `Imported Instagram Reel (${formatBytes(res.mediaAsset.sizeBytes)}) and caption. Click "Optimize Title & Hashtags" to post to YouTube Shorts!`,
+      });
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text:
+          err instanceof ApiError || err instanceof Error
+            ? err.message
+            : 'Instagram Reel import failed',
+      });
+    } finally {
+      setImportingVideo(false);
+    }
+  }
+
+  function handleClearVideo() {
+    if (previewUrl && previewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(previewUrl);
+    }
+    setPreviewUrl(null);
+    setMediaAsset(null);
+    setUploadPercent(0);
+    setUploading(false);
+  }
 
   function togglePlatform(platform: Platform) {
     setSelectedPlatforms((prev) => {
@@ -222,7 +333,9 @@ export function ComposePage() {
         ? 'video/quicktime'
         : 'video/mp4';
 
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    if (previewUrl && previewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(previewUrl);
+    }
     setPreviewUrl(URL.createObjectURL(file));
     setMediaAsset(null);
     setUploading(true);
@@ -715,54 +828,180 @@ export function ComposePage() {
 
           {!previewUrl && !mediaAsset ? (
             <div className="dropzone-group">
-              <button
-                type="button"
-                className="dropzone"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <UploadCloud size={28} />
-                <span className="dropzone-title">
-                  Select vertical video (.mp4 or .mov)
-                </span>
-                <span className="muted small">Up to 500 MB · 9:16 recommended</span>
-              </button>
-              {isDemoMode() && (
+              <div className="import-source-tabs" role="tablist">
                 <button
                   type="button"
-                  className="btn btn-ghost"
-                  onClick={async () => {
-                    setUploading(true);
-                    setUploadPercent(0);
-                    const presign = await api.presignMedia({
-                      filename: 'sample-cooking-short.mp4',
-                      mimeType: 'video/mp4',
-                      sizeBytes: 15_600_000,
-                    });
-                    await uploadFileWithProgress(
-                      presign,
-                      new File(['demo'], 'sample-cooking-short.mp4', {
-                        type: 'video/mp4',
-                      }),
-                      setUploadPercent
-                    );
-                    const { mediaAsset: done } = await api.completeMedia(
-                      presign.mediaAssetId
-                    );
-                    setMediaAsset(done);
-                    setUploading(false);
-                    if (!baseDescription.trim()) {
-                      setBaseDescription(
-                        'Crispy 3-ingredient honey butter toast in 5 minutes! Save this for breakfast tomorrow.'
-                      );
+                  role="tab"
+                  aria-selected={videoSourceTab === 'file'}
+                  className={`tab-btn ${videoSourceTab === 'file' ? 'tab-btn-active' : ''}`}
+                  onClick={() => setVideoSourceTab('file')}
+                >
+                  <UploadCloud size={14} /> Upload File
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={videoSourceTab === 'url'}
+                  className={`tab-btn ${videoSourceTab === 'url' ? 'tab-btn-active' : ''}`}
+                  onClick={() => setVideoSourceTab('url')}
+                >
+                  <Link2 size={14} /> Paste Link
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={videoSourceTab === 'instagram'}
+                  className={`tab-btn ${videoSourceTab === 'instagram' ? 'tab-btn-active' : ''}`}
+                  onClick={() => {
+                    setVideoSourceTab('instagram');
+                    if (igConnected === null && !loadingIgReels) {
+                      void loadInstagramReels();
                     }
-                    setNotice({
-                      type: 'ok',
-                      text: 'Loaded sample demo video (15.6 MB). Click "Optimize Title & Hashtags" next!',
-                    });
                   }}
                 >
-                  <Sparkles size={14} /> Use Sample Demo Video (No File Needed)
+                  <Download size={14} /> My Instagram Reels
                 </button>
+              </div>
+
+              {videoSourceTab === 'file' && (
+                <>
+                  <button
+                    type="button"
+                    className="dropzone"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <UploadCloud size={28} />
+                    <span className="dropzone-title">
+                      Select vertical video (.mp4 or .mov)
+                    </span>
+                    <span className="muted small">Up to 500 MB · 9:16 recommended</span>
+                  </button>
+                  {isDemoMode() && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={async () => {
+                        setUploading(true);
+                        setUploadPercent(0);
+                        const presign = await api.presignMedia({
+                          filename: 'sample-cooking-short.mp4',
+                          mimeType: 'video/mp4',
+                          sizeBytes: 15_600_000,
+                        });
+                        await uploadFileWithProgress(
+                          presign,
+                          new File(['demo'], 'sample-cooking-short.mp4', {
+                            type: 'video/mp4',
+                          }),
+                          setUploadPercent
+                        );
+                        const { mediaAsset: done } = await api.completeMedia(
+                          presign.mediaAssetId
+                        );
+                        setMediaAsset(done);
+                        setUploading(false);
+                        if (!baseDescription.trim()) {
+                          setBaseDescription(
+                            'Crispy 3-ingredient honey butter toast in 5 minutes! Save this for breakfast tomorrow.'
+                          );
+                        }
+                        setNotice({
+                          type: 'ok',
+                          text: 'Loaded sample demo video (15.6 MB). Click "Optimize Title & Hashtags" next!',
+                        });
+                      }}
+                    >
+                      <Sparkles size={14} /> Use Sample Demo Video (No File Needed)
+                    </button>
+                  )}
+                </>
+              )}
+
+              {videoSourceTab === 'url' && (
+                <div className="import-url-box">
+                  <label className="field">
+                    <span>Instagram Reel Link (Your Account) or Direct MP4/MOV URL</span>
+                    <input
+                      type="url"
+                      className="text-input"
+                      placeholder="https://www.instagram.com/reel/... or https://.../video.mp4"
+                      value={importUrl}
+                      onChange={(e) => setImportUrl(e.target.value)}
+                      disabled={importingVideo}
+                    />
+                  </label>
+                  <p className="muted small">
+                    Supports your connected Instagram Reels (imports video + caption via official Meta API) and direct HTTPS .mp4/.mov links (e.g., Dropbox, R2, CDN; up to 100 MB).
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={importingVideo}
+                    onClick={() => void handleImportFromUrl()}
+                  >
+                    <Download size={15} />
+                    {importingVideo ? 'Importing Video...' : 'Import Video'}
+                  </button>
+                </div>
+              )}
+
+              {videoSourceTab === 'instagram' && (
+                <div className="import-url-box">
+                  <div className="ai-review-head">
+                    <span className="small muted">
+                      {igConnectedName
+                        ? `Connected: ${igConnectedName}`
+                        : 'Import from your connected Instagram account'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={loadingIgReels || importingVideo}
+                      onClick={() => void loadInstagramReels()}
+                    >
+                      <RefreshCw size={13} /> {loadingIgReels ? 'Loading...' : 'Refresh'}
+                    </button>
+                  </div>
+
+                  {loadingIgReels ? (
+                    <div className="muted small">Loading your recent Instagram Reels...</div>
+                  ) : igConnected === false ? (
+                    <div className="muted small">
+                      Instagram is not connected yet.{' '}
+                      <Link to="/connections">Connect Instagram</Link> first to pull your Reels directly into Compose.
+                    </div>
+                  ) : igReels.length === 0 ? (
+                    <div className="muted small">
+                      No Reels found on your connected Instagram account yet.
+                    </div>
+                  ) : (
+                    <div className="ig-reels-list">
+                      {igReels.map((reel) => (
+                        <div key={reel.id} className="ig-reel-row">
+                          <div className="ig-reel-meta">
+                            <div className="ig-reel-caption">
+                              {reel.caption || 'Untitled Instagram Reel'}
+                            </div>
+                            <div className="muted small">
+                              {reel.timestamp
+                                ? new Date(reel.timestamp).toLocaleDateString()
+                                : 'Instagram Reel'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={importingVideo}
+                            onClick={() => void handleImportInstagramReel(reel.id)}
+                          >
+                            <Download size={14} />
+                            {importingVideo ? 'Importing...' : 'Import'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           ) : (
@@ -779,7 +1018,7 @@ export function ComposePage() {
                   <UploadCloud size={24} />
                   <strong>{mediaAsset?.filename}</strong>
                   <span className="muted small">
-                    Sample video attached · ready to optimize, publish, or schedule
+                    Video attached · ready to optimize, publish, or schedule
                   </span>
                 </div>
               )}
@@ -794,18 +1033,27 @@ export function ComposePage() {
                   </div>
                 ) : mediaAsset ? (
                   <span className="badge badge-ok">
-                    Uploaded · {formatBytes(mediaAsset.sizeBytes)} ({mediaAsset.storageDriver})
+                    Ready · {formatBytes(mediaAsset.sizeBytes)} ({mediaAsset.storageDriver})
                   </span>
                 ) : (
                   <span className="badge badge-warn">Upload incomplete</span>
                 )}
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  Replace video
-                </button>
+                <div className="table-actions">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    Replace file
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={handleClearVideo}
+                  >
+                    Change source
+                  </button>
+                </div>
               </div>
             </div>
           )}

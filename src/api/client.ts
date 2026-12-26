@@ -94,6 +94,27 @@ export interface CompletedMediaAsset {
   storageDriver: 'local' | 's3';
 }
 
+export interface ConnectedInstagramReelItem {
+  id: string;
+  caption: string;
+  permalink: string | null;
+  thumbnailUrl: string | null;
+  timestamp: string | null;
+}
+
+export interface InstagramReelsResponse {
+  connected: boolean;
+  accountName: string | null;
+  reels: ConnectedInstagramReelItem[];
+}
+
+export interface ImportMediaResponse {
+  mediaAsset: CompletedMediaAsset;
+  importedCaption: string | null;
+  previewUrl: string | null;
+  source: 'instagram_reel' | 'direct_url';
+}
+
 export interface PlatformOptimization {
   platform: Platform;
   title: string;
@@ -497,6 +518,23 @@ export const api = {
           `/api/v1/media/${encodeURIComponent(mediaAssetId)}/complete`,
           { method: 'POST' }
         ),
+
+  listInstagramReels: () =>
+    isDemoMode()
+      ? demoApi.listInstagramReels()
+      : request<InstagramReelsResponse>('/api/v1/media/instagram-reels'),
+
+  importMedia: (
+    payload:
+      | { source: 'url'; url: string }
+      | { source: 'instagram_reel'; reelId: string }
+  ) =>
+    isDemoMode()
+      ? demoApi.importMedia(payload)
+      : request<ImportMediaResponse>('/api/v1/media/import', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
 
   optimize: (payload: {
     baseDescription: string;
