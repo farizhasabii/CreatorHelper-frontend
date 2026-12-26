@@ -4,7 +4,9 @@ import {
   AlertTriangle,
   Bookmark,
   CalendarClock,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   FileText,
   Hash,
@@ -127,6 +129,7 @@ export function ComposePage() {
     Partial<Record<Platform, PlatformOptimization>>
   >({});
   const [newTagInput, setNewTagInput] = useState('');
+  const [copiedCaption, setCopiedCaption] = useState(false);
 
   // Per-platform options
   const [youtubePrivacy, setYoutubePrivacy] = useState<
@@ -920,18 +923,18 @@ export function ComposePage() {
               {videoSourceTab === 'url' && (
                 <div className="import-url-box">
                   <label className="field">
-                    <span>Instagram Reel Link (Your Account) or Direct MP4/MOV URL</span>
+                    <span>Direct Video Link (Google Drive, Dropbox, MP4/MOV, or Connected IG Reel)</span>
                     <input
                       type="url"
                       className="text-input"
-                      placeholder="https://www.instagram.com/reel/... or https://.../video.mp4"
+                      placeholder="https://drive.google.com/file/d/... or https://.../video.mp4"
                       value={importUrl}
                       onChange={(e) => setImportUrl(e.target.value)}
                       disabled={importingVideo}
                     />
                   </label>
                   <p className="muted small">
-                    Supports your connected Instagram Reels (imports video + caption via official Meta API) and direct HTTPS .mp4/.mov links (e.g., Dropbox, R2, CDN; up to 100 MB).
+                    Auto-downloads Google Drive ("Anyone with link"), Dropbox, direct HTTPS .mp4/.mov URLs (up to 100 MB), or your connected Instagram Reels — ready to publish or download.
                   </p>
                   <button
                     type="button"
@@ -1039,6 +1042,17 @@ export function ComposePage() {
                   <span className="badge badge-warn">Upload incomplete</span>
                 )}
                 <div className="table-actions">
+                  {previewUrl && (
+                    <a
+                      href={previewUrl}
+                      download={mediaAsset?.filename ?? 'short-video.mp4'}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn btn-ghost"
+                    >
+                      <Download size={14} /> Download MP4
+                    </a>
+                  )}
                   <button
                     type="button"
                     className="btn btn-ghost"
@@ -1398,7 +1412,26 @@ export function ComposePage() {
               )}
 
               <div className="field">
-                <span>Final Description Preview</span>
+                <div className="label-row">
+                  <span>Final Description Preview</span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={!liveFinalDescription && !activeDraft?.title}
+                    onClick={async () => {
+                      const text = [activeDraft?.title?.trim(), liveFinalDescription]
+                        .filter(Boolean)
+                        .join('\n\n');
+                      if (!text) return;
+                      await navigator.clipboard.writeText(text);
+                      setCopiedCaption(true);
+                      window.setTimeout(() => setCopiedCaption(false), 1800);
+                    }}
+                  >
+                    {copiedCaption ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedCaption ? 'Copied' : 'Copy for Manual Post'}
+                  </button>
+                </div>
                 <pre className="desc-preview">
                   {liveFinalDescription || '(Enter a base description or click Optimize)'}
                 </pre>
