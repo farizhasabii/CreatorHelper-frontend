@@ -33,6 +33,14 @@ const ERROR_MESSAGES: Record<string, string> = {
   youtube_no_channel:
     'No YouTube channel was found on that Google account. Create a channel on youtube.com first, or pick the Google account that owns your channel.',
   meta_exchange_failed: 'Failed to finish Meta OAuth handshake.',
+  meta_secret_invalid:
+    'Meta rejected your App Secret. Open Meta App Settings → Basic → Show App Secret, paste it again in Configure Keys, and retry.',
+  meta_redirect_mismatch:
+    'Meta Redirect URI mismatch. Confirm https://creator-helper-frz.vercel.app/api/v1/oauth/meta/callback is saved under Facebook Login → Settings → Valid OAuth Redirect URIs.',
+  meta_token_failed:
+    'Meta rejected the OAuth code exchange. Re-enter your Meta App ID & App Secret in Configure Keys and retry.',
+  meta_accounts_failed:
+    'Logged into Facebook, but Meta blocked reading your Pages/Instagram accounts. Ensure you ticked all Page & Instagram permissions on Facebook\'s consent screen.',
   tiktok_exchange_failed: 'Failed to finish TikTok OAuth handshake.',
 };
 
